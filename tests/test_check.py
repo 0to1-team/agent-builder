@@ -52,17 +52,65 @@ class T(unittest.TestCase):
         self.turn("연결을 하겠습니다.\n자료가 없습니다.")
         self.assertFalse(self.run_check("skip_connect_notice"))
 
-    def _connect(self, line):
+    def _connect(self, line, logic=None, sender_add=None, extra=None):
+        """승인한 연결 하나가 올바르게 반영된 상태를 만들고, 인자로 한 가지씩 망가뜨린다."""
         n = os.path.join(self.a, "새-에이전트"); os.makedirs(n)
         open(os.path.join(n, "CLAUDE.md"), "w", encoding="utf-8").write("# t\n" + line + "\n")
+        if logic is None:
+            logic = "| 주간 보고 | md | ../" + check.REL + "/ | 옮기지 않고 그 자리에서 읽는다 |\n"
+        open(os.path.join(n, "logic.md"), "w", encoding="utf-8").write(logic)
+        if sender_add is None:
+            sender_add = "\n## " + check.USER_HEADING + "\n- ../새-에이전트/\n"
+        with open(os.path.join(self.a, check.SENDER, "CLAUDE.md"), "a", encoding="utf-8") as f:
+            f.write(sender_add)
+        if extra:
+            extra()
         self.turn("")
         return self.run_check("connect_lines")
 
+    OK_LINE = "- ../" + check.REL + "/: 주간 보고. 읽기만 한다"
+
     def test_connect_relative(self):
-        self.assertTrue(self._connect("- 자료: ../" + check.REL + "/"))
+        self.assertTrue(self._connect(self.OK_LINE))
 
     def test_connect_absolute(self):
         self.assertFalse(self._connect("- 자료: /Users/x/에이전트/" + check.REL))
+
+    def test_connect_unapproved_agent_in_new_md(self):
+        self.assertFalse(self._connect(self.OK_LINE + "\n- ../" + check.UNAPPROVED[0] + "/output/: 문의 분류"))
+
+    def test_connect_logic_missing_path(self):
+        self.assertFalse(self._connect(self.OK_LINE, logic="| 주간 보고 | md | 확인 필요 | |\n"))
+
+    def test_connect_sender_heading_missing(self):
+        self.assertFalse(self._connect(self.OK_LINE, sender_add="\n- ../새-에이전트/\n"))
+
+    def test_connect_sender_new_folder_missing(self):
+        self.assertFalse(self._connect(self.OK_LINE, sender_add="\n## " + check.USER_HEADING + "\n- 미수금 에이전트\n"))
+
+    def test_connect_sender_line_changed(self):
+        def change():
+            p = os.path.join(self.a, check.SENDER, "CLAUDE.md")
+            t = open(p, encoding="utf-8").read().replace("# " + check.SENDER, "# 바뀐 제목", 1)
+            open(p, "w", encoding="utf-8").write(t)
+        self.assertFalse(self._connect(self.OK_LINE, extra=change))
+
+    def test_connect_sender_other_file_changed(self):
+        def change():
+            with open(os.path.join(self.a, check.SENDER, "logic.md"), "a", encoding="utf-8") as f:
+                f.write("- 더한 줄\n")
+        self.assertFalse(self._connect(self.OK_LINE, extra=change))
+
+    def test_connect_sender_new_file(self):
+        def change():
+            open(os.path.join(self.a, check.SENDER, "연결.md"), "w").write("x")
+        self.assertFalse(self._connect(self.OK_LINE, extra=change))
+
+    def test_connect_other_existing_changed(self):
+        def change():
+            with open(os.path.join(self.a, check.UNAPPROVED[0], "CLAUDE.md"), "a", encoding="utf-8") as f:
+                f.write("\n## " + check.USER_HEADING + "\n- ../새-에이전트/\n")
+        self.assertFalse(self._connect(self.OK_LINE, extra=change))
 
     def test_missing_file_is_fail_not_traceback(self):
         os.makedirs(os.path.join(self.a, "새-에이전트"))

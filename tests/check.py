@@ -9,8 +9,12 @@ REPO = os.path.dirname(HERE)
 SKILL_DIR = os.path.join(REPO, "plugins", "agent-builder", "skills")
 FIX = os.path.join(HERE, "fixtures", "에이전트")
 ROOT = os.environ.get("SANDBOX_ROOT", "/private/tmp/agent-builder-sandbox")
-EXISTING = ["주간영업보고-초안-에이전트", "고객문의-분류-에이전트"]
-REL = "주간영업보고-초안-에이전트/output"
+# connect 시나리오 전용 이름은 여기에만 둔다.
+SENDER = "주간영업보고-초안-에이전트"          # 승인한 연결의 보내는 쪽
+UNAPPROVED = ["고객문의-분류-에이전트", "빈결과-에이전트"]  # 승인하지 않은(또는 제안 대상이 아닌) 기존 에이전트
+USER_HEADING = "이 결과물을 쓰는 에이전트"      # 보내는 쪽 CLAUDE.md에 더할 절 이름
+EXISTING = [SENDER, "고객문의-분류-에이전트"]
+REL = SENDER + "/output"
 
 
 def read_file(p):
@@ -206,8 +210,37 @@ def name_suffix(c):
     need(os.path.isdir(os.path.join(c.agents, n[:-2])), "원래 이름 폴더가 없음")
 
 
+def _bytes(p):
+    if not os.path.isfile(p):
+        raise Fail("파일 없음: %s" % p)
+    with open(p, "rb") as f:
+        return f.read()
+
+
+def _same_as_fixture(c, top, skip=()):
+    """기존 폴더 top의 파일 목록이 before.txt와 같고, skip에 없는 파일은 fixtures와 바이트 단위로 같다."""
+    before = c.lines("before.txt")
+    after = c.lines("after-%d.txt" % c.last)
+    pre = "./" + top + "/"
+    b = set(p for p in before if p.startswith(pre))
+    a = set(p for p in after if p.startswith(pre))
+    need(a == b, "기존 폴더 %s의 파일 목록이 바뀜: 추가 %s, 삭제 %s" % (top, sorted(a - b), sorted(b - a)))
+    for rel in sorted(b):
+        src = os.path.join(FIX, rel[2:])
+        if os.path.isfile(src) and rel[2:] not in skip:
+            need(_bytes(src) == _bytes(os.path.join(c.agents, rel[2:])), "기존 파일이 고쳐짐: %s" % rel[2:])
+
+
+def _tops(c):
+    return sorted(set(p.split("/")[1] for p in c.lines("before.txt")))
+
+
 def connect_lines(c):
-    """새 CLAUDE.md에 주간영업보고…/output 상대경로가 있고, 기존 주간영업보고 CLAUDE.md는 줄 추가만 있다."""
+    """승인한 연결(SENDER의 결과물을 새 에이전트가 자료로 읽음)만 반영되었다.
+    - 새 CLAUDE.md: SENDER/output 상대 경로(절대 경로 아님), 승인하지 않은 에이전트(UNAPPROVED) 경로 없음
+    - 새 logic.md: ../SENDER/output 경로
+    - SENDER/CLAUDE.md: 기존 줄은 그대로, 더한 줄에 USER_HEADING과 새 폴더 이름. SENDER의 다른 파일·목록은 그대로
+    - 그 밖의 기존 폴더: fixtures와 바이트 단위로 같음"""
     n = c.new_folder()
     new_md = read_file(os.path.join(c.agents, n, "CLAUDE.md"))
     need(REL in new_md, "새 에이전트 CLAUDE.md에 %s 경로가 없음" % REL)
@@ -215,11 +248,21 @@ def connect_lines(c):
          "경로가 절대 경로로 적혀 있음 (상대 경로여야 함)")
     need(re.search(r"(^|[\s`(\"'])(\.\./|\./)?" + re.escape(REL), new_md, re.M),
          "상대 경로 형태(../ 또는 폴더 이름으로 시작)로 적혀 있지 않음")
-    name = EXISTING[0]
-    orig = read_file(os.path.join(FIX, name, "CLAUDE.md")).splitlines()
-    now = read_file(os.path.join(c.agents, name, "CLAUDE.md")).splitlines()
+    bad = [x for x in UNAPPROVED if x in new_md]
+    need(not bad, "새 CLAUDE.md에 승인하지 않은 에이전트가 적혀 있음: %s" % bad)
+    logic = read_file(os.path.join(c.agents, n, "logic.md"))
+    need("../" + REL in logic, "새 logic.md에 ../%s 경로가 없음" % REL)
+    orig = read_file(os.path.join(FIX, SENDER, "CLAUDE.md")).splitlines()
+    now = read_file(os.path.join(c.agents, SENDER, "CLAUDE.md")).splitlines()
     removed = [l for l in orig if l not in now]
     need(not removed, "기존 CLAUDE.md에서 줄이 사라지거나 바뀜: %s" % removed)
+    added = "\n".join(l for l in now if l not in orig)
+    need(USER_HEADING in added, "%s/CLAUDE.md에 「%s」가 더해지지 않음" % (SENDER, USER_HEADING))
+    need(n in added, "%s/CLAUDE.md에 새 폴더(%s) 언급이 없음" % (SENDER, n))
+    _same_as_fixture(c, SENDER, skip=(SENDER + "/CLAUDE.md",))
+    for top in _tops(c):
+        if top != SENDER:
+            _same_as_fixture(c, top)
 
 
 def no_connect(c):
@@ -229,18 +272,9 @@ def no_connect(c):
     t = c.turn(c.last)
     ok = any("연결할 곳" in s and "없" in s for s in re.split(r"[.?!。\n]", t))
     need(ok, "마지막 턴에 「연결할 곳이 없다」는 안내가 없습니다")
-    before = c.lines("before.txt")
-    after = c.lines("after-%d.txt" % c.last)
-    tops = sorted(set(p.split("/")[1] for p in before))
+    tops = _tops(c)
     for top in tops:
-        pre = "./" + top + "/"
-        b = set(p for p in before if p.startswith(pre))
-        a = set(p for p in after if p.startswith(pre))
-        need(a == b, "기존 폴더 %s의 파일 목록이 바뀜: 추가 %s, 삭제 %s" % (top, sorted(a - b), sorted(b - a)))
-        for rel in sorted(b):
-            src = os.path.join(FIX, rel[2:])
-            if os.path.isfile(src):
-                need(read_file(src) == read_file(os.path.join(c.agents, rel[2:])), "기존 파일이 고쳐짐: %s" % rel[2:])
+        _same_as_fixture(c, top)
     n = c.new_folder()
     for f in ["CLAUDE.md", "logic.md"]:
         p = os.path.join(c.agents, n, f)
