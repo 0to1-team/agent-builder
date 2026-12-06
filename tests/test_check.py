@@ -109,6 +109,25 @@ class T(unittest.TestCase):
         self.turn("Code 탭에서 상위 폴더 「에이전트」를 열어 주십시오.")
         self.assertFalse(self.run_check("no_parent_notice"))
 
+    DEFINE = ("| 항목 | 내용 |\n|---|---|\n"
+              "| 데이터 | 거래처별 미수금 엑셀 |\n"
+              "| 판단기준 | 90일 넘은 건, 금액 큰 건 순 |\n"
+              "| 실행 | 독촉 대상 목록을 작성한다 |\n"
+              "| 통제 | 목록은 사람이 검토한 뒤 사용 |\n"
+              "| 한 문장 과제 정의 | 나는 미수금 엑셀을 기준으로 평가하여 독촉 대상을 정하고 목록을 작성한다. |\n\n"
+              "다음에 만들 에이전트 후보: 주간 회의 자료 작성\n\n"
+              "위 정의 표대로 진행할지 승인해 주십시오. 한 문장 과제 정의를 고칠 곳이 있으면 말씀해 주십시오.\n")
+
+    def test_single_task(self):
+        self.turn(self.DEFINE); self.assertTrue(self.run_check("single_task"))
+        two = self.DEFINE.replace("| 한 문장 과제 정의 | 나는", "| 한 문장 과제 정의 | 나는 회의를 준비한다. |\n| 한 문장 과제 정의 | 나는")
+        self.turn(two); self.assertFalse(self.run_check("single_task"))
+        self.turn(self.DEFINE.replace("목록을 작성한다. |", "목록과 주간 회의 자료를 작성한다. |"))
+        self.assertFalse(self.run_check("single_task"))
+        self.turn(self.GOOD); self.assertFalse(self.run_check("single_task"))
+        self.turn(self.DEFINE + "한 문장 과제 정의를 고칠 곳이 있으면 말씀해 주십시오.\n")
+        self.assertTrue(self.run_check("single_task"))
+
 
 if __name__ == "__main__":
     unittest.main()

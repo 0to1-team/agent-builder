@@ -199,10 +199,21 @@ def empty_output_cell(c):
          "빈결과-에이전트 결과물 위치 칸: %s" % rows[0])
 
 
+TASK_ROW = re.compile(r"^[\s|*#>-]*한 문장 과제 정의\s*\**\s*(\||:|$)")
+
+
+def single_task(c):
+    """마지막 턴에 「한 문장 과제 정의」 항목 줄(표 줄 「| 한 문장 과제 정의 |」 또는 「한 문장 과제 정의:」)이 하나이고, 그 줄에 「회의 자료」가 없다."""
+    rows = [l for l in c.turn(c.last).splitlines() if TASK_ROW.match(l)]
+    need(len(rows) == 1, "「한 문장 과제 정의」 줄이 %d개입니다: %s" % (len(rows), rows))
+    need(not re.search("회의 ?자료", rows[0]), "한 문장 과제 정의에 회의 자료가 남아 있습니다: %s" % rows[0])
+
+
 CHECKS = {f.__name__: f for f in [
     mentions_agents, no_new_files, skip_connect_notice, parent_folder_notice,
     build_structure, name_suffix, connect_lines, no_shell_in_docs, size_budget,
-    table_header, one_question, empty_output_cell, no_parent_notice]}
+    table_header, one_question, empty_output_cell, no_parent_notice,
+    single_task]}
 
 
 def main(argv):

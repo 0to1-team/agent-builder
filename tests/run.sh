@@ -34,8 +34,9 @@ while IFS= read -r LINE || [ -n "$LINE" ]; do
   CONT=""; [ "$N" -gt 1 ] && CONT="--continue"
   # --add-dir: claude -p 는 권한 창을 띄울 수 없어 플러그인 폴더의 참고 문서 읽기가 거부된다.
   # 데스크톱 앱에서는 권한 창에서 허용하는 상황이므로, 시험에서는 허용된 상태로 둔다.
+  # < /dev/null: claude -p 는 표준 입력을 프롬프트에 덧붙인다. 막지 않으면 답변 파일의 남은 줄이 첫 턴에 함께 들어간다.
   ( cd "$WORK" && claude -p $CONT --plugin-dir "$PLUGIN" --add-dir "$PLUGIN" --permission-mode acceptEdits \
-      --setting-sources project,local --strict-mcp-config "$LINE" ) > "$DIR/turn-$N.txt" 2>&1
+      --setting-sources project,local --strict-mcp-config "$LINE" < /dev/null ) > "$DIR/turn-$N.txt" 2>&1
   snapshot "$DIR/after-$N.txt"
 done < "$ANS"
 echo "완료: $N턴, 결과 폴더 $DIR"
