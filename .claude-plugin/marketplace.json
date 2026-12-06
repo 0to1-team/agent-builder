@@ -1,0 +1,7 @@
+{
+  "name": "0to1-team",
+  "owner": { "name": "0to1-team" },
+  "plugins": [
+    { "name": "agent-builder", "source": "./plugins/agent-builder", "description": "수업에서 배운 순서대로 새 에이전트를 만들고 기존 에이전트와 결과물을 주고받게 연결합니다" }
+  ]
+}
