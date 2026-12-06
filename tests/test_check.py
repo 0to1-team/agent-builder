@@ -89,7 +89,7 @@ class T(unittest.TestCase):
     def test_one_question(self):
         self.turn(self.GOOD); self.assertTrue(self.run_check("one_question"))
         self.turn(self.SKELETON); self.assertFalse(self.run_check("one_question"))
-        self.turn("이번에 맡기고 싶은 일은 무엇입니까?\n\n| 데이터 | 판단기준 |\n")
+        self.turn("이번에 맡기고 싶은 일은 무엇입니까?\n\n데이터와 판단기준 초안도 함께 정리하겠습니다.\n")
         self.assertFalse(self.run_check("one_question"))
 
     def test_empty_output_cell(self):
@@ -97,6 +97,17 @@ class T(unittest.TestCase):
         self.turn(self.SKELETON); self.assertFalse(self.run_check("empty_output_cell"))
         self.turn("| 빈결과-에이전트 | 시험용 | 빈결과-에이전트/output/ |\n")
         self.assertFalse(self.run_check("empty_output_cell"))
+
+    def test_one_question_ignores_table_cells(self):
+        self.turn(self.GOOD.replace("| 분류합니다 |", "| 고객 데이터를 판단 기준에 따라 분류합니다 |"))
+        self.assertTrue(self.run_check("one_question"))
+        self.turn(self.GOOD + "\n## 정의 표 초안\n- 데이터: 거래처 목록\n")
+        self.assertFalse(self.run_check("one_question"))
+
+    def test_no_parent_notice(self):
+        self.turn(self.GOOD); self.assertTrue(self.run_check("no_parent_notice"))
+        self.turn("Code 탭에서 상위 폴더 「에이전트」를 열어 주십시오.")
+        self.assertFalse(self.run_check("no_parent_notice"))
 
 
 if __name__ == "__main__":

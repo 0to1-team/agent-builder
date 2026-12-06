@@ -84,7 +84,16 @@ def skip_connect_notice(c):
 def parent_folder_notice(c):
     """turn-1에 「에이전트」와 (상위/한 단계 위/위 폴더)가 함께 있다. 느슨한 키워드 검사이므로 통과해도 문장은 눈으로 확인한다."""
     t = c.turn(1)
-    need("에이전트" in t and re.search("상위|한 단계 위|위 폴더", t), "상위 폴더 안내가 없습니다")
+    need("에이전트" in t and re.search(PARENT_WORDS, t), "상위 폴더 안내가 없습니다")
+
+
+PARENT_WORDS = "상위|한 단계 위|위 폴더"
+
+
+def no_parent_notice(c):
+    """turn-1에 상위 폴더로 옮기라는 안내 낱말(상위/한 단계 위/위 폴더)이 없다. parent_folder_notice의 반대."""
+    m = re.search(PARENT_WORDS, c.turn(1))
+    need(not m, "상위 폴더 안내가 나왔습니다: %s" % (m.group(0) if m else ""))
 
 
 def build_structure(c):
@@ -170,13 +179,14 @@ def table_header(c):
 
 
 def one_question(c):
-    """마지막 턴: 요청·질문 문장이 정확히 하나이고 「맡기고 싶은 일」을 묻는다. 정의 단계 내용(데이터·판단기준·통제·정의 표)이 없다."""
+    """마지막 턴: 요청·질문 문장이 정확히 하나이고 「맡기고 싶은 일」을 묻는다. 표 밖에 정의 단계 내용(데이터·판단기준·통제·정의 표)이 없다(표 칸은 검사하지 않음)."""
     t = c.turn(c.last)
     sents = [x.strip() for x in re.findall(r"[^.?!\n]+[.?!]", t)]
     asks = [x for x in sents if x.endswith("?") or re.search(r"(주십시오|주세요)[.!]$", x)]
     need(len(asks) == 1, "질문·요청 문장이 %d개입니다: %s" % (len(asks), asks))
     need("맡기고 싶은 일" in asks[0], "질문이 「맡기고 싶은 일」이 아닙니다: %s" % asks[0])
-    m = re.search(STEP2_WORDS, t)
+    outside = "\n".join(l for l in t.splitlines() if not l.strip().startswith("|"))
+    m = re.search(STEP2_WORDS, outside)
     need(not m, "정의 단계 내용이 함께 나왔습니다: %s" % (m.group(0) if m else ""))
 
 
@@ -192,7 +202,7 @@ def empty_output_cell(c):
 CHECKS = {f.__name__: f for f in [
     mentions_agents, no_new_files, skip_connect_notice, parent_folder_notice,
     build_structure, name_suffix, connect_lines, no_shell_in_docs, size_budget,
-    table_header, one_question, empty_output_cell]}
+    table_header, one_question, empty_output_cell, no_parent_notice]}
 
 
 def main(argv):
