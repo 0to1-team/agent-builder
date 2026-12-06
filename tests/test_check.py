@@ -209,6 +209,62 @@ class T(unittest.TestCase):
     def test_build_skill_bad_name(self):
         self.assertFalse(self._build(skill=self.SKILL_OK, name="미수금"))
 
+    def test_no_new_files_ignores_writes_outside_sandbox(self):
+        self.turn("")
+        self._jsonl(1, "/Users/someone/.claude/projects/x/memory/note.md", "메모")
+        self.assertTrue(self.run_check("no_new_files"))
+        self._jsonl(1, os.path.join(self.a, "새.md"), "x")
+        self.assertFalse(self.run_check("no_new_files"))
+
+    def _none_setup(self, new_md="# 새\n## 자료\n- data/: 미수금 엑셀\n"):
+        """빈결과-에이전트만 있는 샌드박스 + 새 폴더 하나."""
+        for x in os.listdir(self.a):
+            if x != "빈결과-에이전트":
+                shutil.rmtree(os.path.join(self.a, x))
+        self.snap("before.txt")
+        n = os.path.join(self.a, "새-에이전트"); os.makedirs(n)
+        open(os.path.join(n, "CLAUDE.md"), "w", encoding="utf-8").write(new_md)
+        open(os.path.join(n, "logic.md"), "w", encoding="utf-8").write("# logic\n")
+
+    NONE_OK = "빈결과-에이전트에는 결과물이 없어 연결할 곳이 없습니다.\n\n## 마무리\n"
+
+    def test_no_connect_pass(self):
+        self._none_setup(); self.turn(self.NONE_OK)
+        self.assertTrue(self.run_check("no_connect"))
+
+    def test_no_connect_needs_notice(self):
+        self._none_setup(); self.turn("## 마무리\n만든 파일은 아래와 같습니다.\n")
+        self.assertFalse(self.run_check("no_connect"))
+
+    def test_no_connect_existing_changed(self):
+        self._none_setup()
+        with open(os.path.join(self.a, "빈결과-에이전트", "CLAUDE.md"), "a", encoding="utf-8") as f:
+            f.write("- 이 결과물을 쓰는 에이전트: ../새-에이전트/\n")
+        self.turn(self.NONE_OK)
+        self.assertFalse(self.run_check("no_connect"))
+
+    def test_no_connect_new_md_links(self):
+        self._none_setup("# 새\n## 자료\n- ../빈결과-에이전트/output/: 결과물\n")
+        self.turn(self.NONE_OK)
+        self.assertFalse(self.run_check("no_connect"))
+
+    def test_allow_skill_write_only_refused_skill_in_sandbox(self):
+        import allow_skill_write as aw
+        skill = os.path.join(self.a, "새-에이전트", ".claude", "skills", "x-y", "SKILL.md")
+        other = os.path.join(self.a, "새-에이전트", "CLAUDE.md")
+        outside = "/Users/someone/.claude/skills/x-y/SKILL.md"
+        ev = []
+        for i, fp in enumerate([skill, other, outside]):
+            ev.append({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "t%d" % i, "name": "Write", "input": {"file_path": fp, "content": "c%d" % i}}]}})
+            ev.append({"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t%d" % i, "is_error": True, "content": "refused"}]}})
+        j = os.path.join(self.d, "turn-1.jsonl")
+        ev.append({"type": "system", "message": "권한 요청 기록처럼 message가 문자열인 줄"})
+        open(j, "w", encoding="utf-8").write("\n".join(check.json.dumps(e) for e in ev) + "\n")
+        got = aw.refused_skill_writes(j, self.d)
+        self.assertEqual([(fp, c) for fp, c in got], [(skill, "c0")])
+
 
 if __name__ == "__main__":
     unittest.main()

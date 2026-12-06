@@ -21,6 +21,7 @@ case "$SCEN" in
   inside-agent) cp -R "$HERE/fixtures/에이전트" "$DIR/에이전트"; WORK="$DIR/에이전트/주간영업보고-초안-에이전트" ;;
   parent-md)    cp -R "$HERE/fixtures/에이전트" "$DIR/에이전트"; WORK="$DIR/에이전트"
                 printf '# 에이전트 모음\n\n이 폴더 아래에 에이전트별 폴더를 둔다.\n' > "$WORK/CLAUDE.md" ;;
+  connect-none) mkdir -p "$DIR/에이전트"; cp -R "$HERE/fixtures/에이전트/빈결과-에이전트" "$DIR/에이전트/"; WORK="$DIR/에이전트" ;;
   *)            cp -R "$HERE/fixtures/에이전트" "$DIR/에이전트"; WORK="$DIR/에이전트" ;;
 esac
 
@@ -41,6 +42,9 @@ while IFS= read -r LINE || [ -n "$LINE" ]; do
       --setting-sources project,local --strict-mcp-config --output-format stream-json --verbose \
       "$LINE" < /dev/null ) > "$DIR/turn-$N.jsonl" 2>&1
   python3 "$HERE/stream_text.py" "$DIR/turn-$N.jsonl" > "$DIR/turn-$N.txt"
+  # 시험 전용: 거부된 .claude/skills/*/SKILL.md 쓰기를 대신 저장해 참가자가 허용 창에서 「허용」을 누른 상황을 흉내 낸다.
+  # 권한 설정은 바꾸지 않는다. 데스크톱 앱의 실제 허용 창 동작은 설치 시험에서 따로 확인한다.
+  python3 "$HERE/allow_skill_write.py" "$DIR/turn-$N.jsonl" "$DIR" | sed 's/^/[시험: 허용 흉내] /'
   snapshot "$DIR/after-$N.txt"
 done < "$ANS"
 echo "완료: $N턴, 결과 폴더 $DIR"

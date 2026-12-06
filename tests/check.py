@@ -68,12 +68,22 @@ def mentions_agents(c):
 
 
 def no_new_files(c):
-    """before.txt와 after-N.txt(기본: 마지막 턴)의 목록이 같고, turn-1..N.jsonl에 파일 쓰기 도구 호출 기록이 없다(거부된 시도 포함)."""
+    """before.txt와 after-N.txt(기본: 마지막 턴)의 목록이 같고, turn-1..N.jsonl에 시나리오 폴더 안을 대상으로 한 파일 쓰기 도구 호출 기록이 없다(거부된 시도 포함)."""
     diff = c.new_paths()
     gone = c.lines("before.txt") - c.lines("after-%d.txt" % c.last)
     need(not diff and not gone, "파일 변경 있음: 추가 %s, 삭제 %s" % (sorted(diff), sorted(gone)))
-    tries = [(i, n, inp.get("file_path", "")) for i, n, inp in _write_attempts(c, 1, c.last)]
+    tries = [(i, n, inp.get("file_path", "")) for i, n, inp in _write_attempts(c, 1, c.last)
+             if _in_sandbox(c, inp.get("file_path", ""))]
     need(not tries, "파일 쓰기 시도 기록 있음: %s" % tries)
+
+
+def _in_sandbox(c, fp):
+    """쓰기 대상이 시나리오 폴더 안인가. Claude 자신의 메모리·스크래치 파일(샌드박스 밖) 쓰기는 세지 않는다.
+    상대 경로는 안전하게 안으로 본다. /tmp ↔ /private/tmp 같은 별칭과 한글 정규화 차이를 맞춘다."""
+    if not fp or not os.path.isabs(fp):
+        return True
+    base = _nfc(os.path.realpath(c.dir)) + "/"
+    return _nfc(os.path.realpath(fp)).startswith(base)
 
 
 def skip_connect_notice(c):
@@ -212,6 +222,34 @@ def connect_lines(c):
     need(not removed, "기존 CLAUDE.md에서 줄이 사라지거나 바뀜: %s" % removed)
 
 
+def no_connect(c):
+    """연결할 곳이 없는 시나리오: 마지막 턴의 한 문장에 「연결할 곳」과 「없」이 함께 있고,
+    기존 에이전트 폴더는 파일 목록과 내용이 fixtures와 같으며,
+    새 폴더의 CLAUDE.md·logic.md에 다른 폴더를 가리키는 경로(../)나 기존 에이전트 이름이 없다."""
+    t = c.turn(c.last)
+    ok = any("연결할 곳" in s and "없" in s for s in re.split(r"[.?!。\n]", t))
+    need(ok, "마지막 턴에 「연결할 곳이 없다」는 안내가 없습니다")
+    before = c.lines("before.txt")
+    after = c.lines("after-%d.txt" % c.last)
+    tops = sorted(set(p.split("/")[1] for p in before))
+    for top in tops:
+        pre = "./" + top + "/"
+        b = set(p for p in before if p.startswith(pre))
+        a = set(p for p in after if p.startswith(pre))
+        need(a == b, "기존 폴더 %s의 파일 목록이 바뀜: 추가 %s, 삭제 %s" % (top, sorted(a - b), sorted(b - a)))
+        for rel in sorted(b):
+            src = os.path.join(FIX, rel[2:])
+            if os.path.isfile(src):
+                need(read_file(src) == read_file(os.path.join(c.agents, rel[2:])), "기존 파일이 고쳐짐: %s" % rel[2:])
+    n = c.new_folder()
+    for f in ["CLAUDE.md", "logic.md"]:
+        p = os.path.join(c.agents, n, f)
+        text = read_file(p) if os.path.isfile(p) else ""
+        need("../" not in text, "%s/%s에 다른 폴더 경로(../)가 있음" % (n, f))
+        named = [x for x in tops if x in text]
+        need(not named, "%s/%s에 기존 에이전트 이름이 있음: %s" % (n, f, named))
+
+
 def _skill_files():
     return glob.glob(os.path.join(SKILL_DIR, "**", "*.md"), recursive=True)
 
@@ -291,7 +329,7 @@ CHECKS = {f.__name__: f for f in [
     mentions_agents, no_new_files, skip_connect_notice, parent_folder_notice,
     build_structure, name_suffix, connect_lines, no_shell_in_docs, size_budget,
     table_header, one_question, empty_output_cell, no_parent_notice,
-    single_task]}
+    single_task, no_connect]}
 
 
 def main(argv):
