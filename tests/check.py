@@ -2,7 +2,7 @@
 """사용: python3 tests/check.py <시나리오> [--upto N] <검사이름...>
 실패하면 이유를 출력하고 종료 코드 1. 표준 라이브러리만 쓴다.
 """
-import os, re, sys, glob
+import os, re, sys, glob, json, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -96,19 +96,72 @@ def no_parent_notice(c):
     need(not m, "상위 폴더 안내가 나왔습니다: %s" % (m.group(0) if m else ""))
 
 
+SKILL_NAME = r"[a-z0-9]+(-[a-z0-9]+)*"
+
+
+def _nfc(s):
+    return unicodedata.normalize("NFC", s)
+
+
+def _attempted_skills(c, base):
+    """turn-1..last.jsonl에서 base/.claude/skills/<이름>/SKILL.md 로 보낸 Write 호출을 {이름: 내용}으로 모은다(나중 호출 우선).
+    claude -p 는 .claude/ 보호 경로 쓰기를 권한 창 없이 거부하므로, 시도 기록으로 존재를 대신 확인한다."""
+    prefix = _nfc(os.path.join(base, ".claude", "skills")) + "/"
+    found = {}
+    for i in range(1, c.last + 1):
+        p = os.path.join(c.dir, "turn-%d.jsonl" % i)
+        if not os.path.isfile(p):
+            continue
+        for line in open(p, encoding="utf-8", errors="replace"):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or d.get("type") != "assistant":
+                continue
+            for b in d.get("message", {}).get("content", []):
+                if not (isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Write"):
+                    continue
+                fp = _nfc(b.get("input", {}).get("file_path", ""))
+                rest = fp[len(prefix):].split("/") if fp.startswith(prefix) else []
+                if len(rest) == 2 and rest[1] == "SKILL.md":
+                    found[rest[0]] = b["input"].get("content", "")
+    return found
+
+
+def _criteria_lines(logic):
+    """logic.md 「## 2부」 절의 줄에서 목록 기호·「항목:」 머리를 뗀 15자 이상 문장들."""
+    m = re.search(r"^## 2부.*?$(.*?)(?=^## |\Z)", logic, re.M | re.S)
+    out = []
+    for l in (m.group(1).splitlines() if m else []):
+        s = l.strip().lstrip("-*0-9. ").strip()
+        for part in (s, s.split(": ", 1)[1] if ": " in s else ""):
+            if len(part) >= 15:
+                out.append(part)
+    return out
+
+
 def build_structure(c):
-    """새 폴더에 agent-definition.md, CLAUDE.md, logic.md, data/, output/, .claude/skills/<이름>/SKILL.md 존재."""
+    """새 폴더에 agent-definition.md, CLAUDE.md, logic.md, data/, output/, 스킬 SKILL.md가 있다.
+    SKILL.md는 파일이 있거나, 그 경로로 보낸 Write 시도가 turn-N.jsonl에 기록되어 있으면 있는 것으로 본다.
+    스킬 폴더 이름은 영어 소문자-하이픈, 내용에 logic.md가 나오고 logic.md 2부(판단기준) 문장을 그대로 옮기지 않았다."""
     n = c.new_folder()
     base = os.path.join(c.agents, n)
     for f in ["agent-definition.md", "CLAUDE.md", "logic.md"]:
         need(os.path.isfile(os.path.join(base, f)), "%s/%s 없음" % (n, f))
     for d in ["data", "output"]:
         need(os.path.isdir(os.path.join(base, d)), "%s/%s/ 없음" % (n, d))
-    sk = glob.glob(os.path.join(base, ".claude", "skills", "*", "SKILL.md"))
-    need(sk, "%s/.claude/skills/<이름>/SKILL.md 없음" % n)
-    for p in sk:
-        name = os.path.basename(os.path.dirname(p))
-        need(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name), "스킬 폴더 이름이 영어 소문자-하이픈이 아님: %s" % name)
+    skills = {os.path.basename(os.path.dirname(p)): read_file(p)
+              for p in glob.glob(os.path.join(base, ".claude", "skills", "*", "SKILL.md"))}
+    if not skills:
+        skills = _attempted_skills(c, base)
+    need(skills, "%s/.claude/skills/<이름>/SKILL.md 없음 (파일도 Write 시도 기록도 없음)" % n)
+    crit = _criteria_lines(read_file(os.path.join(base, "logic.md")))
+    for name, text in skills.items():
+        need(re.fullmatch(SKILL_NAME, name), "스킬 폴더 이름이 영어 소문자-하이픈이 아님: %s" % name)
+        need("logic.md" in text, "SKILL.md(%s)에 logic.md를 읽으라는 말이 없음" % name)
+        copied = [x for x in crit if x in text]
+        need(not copied, "SKILL.md(%s)에 판단기준이 그대로 옮겨짐: %s" % (name, copied))
 
 
 def name_suffix(c):

@@ -35,8 +35,12 @@ while IFS= read -r LINE || [ -n "$LINE" ]; do
   # --add-dir: claude -p 는 권한 창을 띄울 수 없어 플러그인 폴더의 참고 문서 읽기가 거부된다.
   # 데스크톱 앱에서는 권한 창에서 허용하는 상황이므로, 시험에서는 허용된 상태로 둔다.
   # < /dev/null: claude -p 는 표준 입력을 프롬프트에 덧붙인다. 막지 않으면 답변 파일의 남은 줄이 첫 턴에 함께 들어간다.
+  # stream-json: 거부된 도구 호출(.claude/ 보호 경로 쓰기 등)까지 turn-N.jsonl에 남긴다.
+  # turn-N.txt에는 텍스트 모드와 같은 최종 응답(result)을 옮긴다. result가 없으면 원문 그대로 둔다.
   ( cd "$WORK" && claude -p $CONT --plugin-dir "$PLUGIN" --add-dir "$PLUGIN" --permission-mode acceptEdits \
-      --setting-sources project,local --strict-mcp-config "$LINE" < /dev/null ) > "$DIR/turn-$N.txt" 2>&1
+      --setting-sources project,local --strict-mcp-config --output-format stream-json --verbose \
+      "$LINE" < /dev/null ) > "$DIR/turn-$N.jsonl" 2>&1
+  python3 "$HERE/stream_text.py" "$DIR/turn-$N.jsonl" > "$DIR/turn-$N.txt"
   snapshot "$DIR/after-$N.txt"
 done < "$ANS"
 echo "완료: $N턴, 결과 폴더 $DIR"

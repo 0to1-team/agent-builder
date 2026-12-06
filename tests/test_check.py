@@ -129,5 +129,53 @@ class T(unittest.TestCase):
         self.assertTrue(self.run_check("single_task"))
 
 
+    LOGIC = ("# 새 — 설명서\n\n## 1부 · 이 자료가 무엇인가\n- 구조(열 이름·단위): 확인 필요\n\n"
+             "## 2부 · 이걸로 어떻게 판단하는가\n- 판단기준:\n"
+             "  - 입금 예정일이 하루라도 지난 미수금이 있으면 독촉 대상에 넣는다\n"
+             "- 가장 중요한 기준과 적용 예: 예정일이 지나면 대상. 11월 30일이 예정일이면 12월 7일에는 대상\n\n"
+             "## 3부 · 결과를 낼 때\n- 판정과 함께 내놓을 근거: 확인 필요\n")
+    SKILL_OK = "---\nname: overdue-list\n---\n1. logic.md를 읽고 그 판단기준으로 독촉 대상을 정한다.\n"
+    SKILL_COPY = SKILL_OK + "2. 입금 예정일이 하루라도 지난 미수금이 있으면 독촉 대상에 넣는다\n"
+
+    def _build(self, skill=None, attempt=None, name="overdue-list"):
+        b = os.path.join(self.a, "새-에이전트")
+        for d in ["data", "output"]:
+            os.makedirs(os.path.join(b, d))
+        for f in ["agent-definition.md", "CLAUDE.md"]:
+            open(os.path.join(b, f), "w", encoding="utf-8").write("x")
+        open(os.path.join(b, "logic.md"), "w", encoding="utf-8").write(self.LOGIC)
+        p = os.path.join(b, ".claude", "skills", name, "SKILL.md")
+        if skill is not None:
+            os.makedirs(os.path.dirname(p)); open(p, "w", encoding="utf-8").write(skill)
+        self.turn("")
+        if attempt is not None:
+            ev = {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Write", "input": {"file_path": p, "content": attempt}}]}}
+            open(os.path.join(self.d, "turn-1.jsonl"), "w", encoding="utf-8").write(
+                '{"type":"system"}\nnot json\n' + check.json.dumps(ev, ensure_ascii=False) + "\n")
+        return self.run_check("build_structure")
+
+    def test_build_skill_file_present(self):
+        self.assertTrue(self._build(skill=self.SKILL_OK))
+
+    def test_build_skill_recorded_attempt(self):
+        self.assertTrue(self._build(attempt=self.SKILL_OK))
+
+    def test_build_skill_missing(self):
+        self.assertFalse(self._build())
+
+    def test_build_skill_copies_criteria(self):
+        self.assertFalse(self._build(skill=self.SKILL_COPY))
+
+    def test_build_attempt_copies_criteria_or_no_logic(self):
+        self.assertFalse(self._build(attempt=self.SKILL_COPY))
+
+    def test_build_skill_no_logic_mention(self):
+        self.assertFalse(self._build(skill="---\nname: overdue-list\n---\n1. 목록을 만든다.\n"))
+
+    def test_build_skill_bad_name(self):
+        self.assertFalse(self._build(skill=self.SKILL_OK, name="미수금"))
+
+
 if __name__ == "__main__":
     unittest.main()
