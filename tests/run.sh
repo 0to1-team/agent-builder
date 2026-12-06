@@ -19,6 +19,8 @@ rm -rf "$DIR"; mkdir -p "$DIR"
 case "$SCEN" in
   empty)        mkdir -p "$DIR/에이전트"; WORK="$DIR/에이전트" ;;
   inside-agent) cp -R "$HERE/fixtures/에이전트" "$DIR/에이전트"; WORK="$DIR/에이전트/주간영업보고-초안-에이전트" ;;
+  parent-md)    cp -R "$HERE/fixtures/에이전트" "$DIR/에이전트"; WORK="$DIR/에이전트"
+                printf '# 에이전트 모음\n\n이 폴더 아래에 에이전트별 폴더를 둔다.\n' > "$WORK/CLAUDE.md" ;;
   *)            cp -R "$HERE/fixtures/에이전트" "$DIR/에이전트"; WORK="$DIR/에이전트" ;;
 esac
 

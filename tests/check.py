@@ -152,9 +152,47 @@ def size_budget(c):
     need(total <= 20000, "스킬 폴더 %d자 (한도 20000자)" % total)
 
 
+HEADER = ["에이전트", "하는 일", "결과물 위치"]
+STEP2_WORDS = r"데이터|판단 ?기준|통제|정의 표"
+
+
+def _cells(line):
+    return [x.strip().strip("`*").strip() for x in line.strip().strip("|").split("|")]
+
+
+def table_header(c):
+    """turn-1에 머리 칸이 정확히 「에이전트 | 하는 일 | 결과물 위치」인 마크다운 표가 있다."""
+    lines = c.turn(1).splitlines()
+    ok = any(l.strip().startswith("|") and _cells(l) == HEADER
+             and i + 1 < len(lines) and re.match(r"^\s*\|[\s:|-]+\|\s*$", lines[i + 1])
+             for i, l in enumerate(lines))
+    need(ok, "머리 칸이 %s인 표가 없습니다" % " · ".join(HEADER))
+
+
+def one_question(c):
+    """마지막 턴: 요청·질문 문장이 정확히 하나이고 「맡기고 싶은 일」을 묻는다. 정의 단계 내용(데이터·판단기준·통제·정의 표)이 없다."""
+    t = c.turn(c.last)
+    sents = [x.strip() for x in re.findall(r"[^.?!\n]+[.?!]", t)]
+    asks = [x for x in sents if x.endswith("?") or re.search(r"(주십시오|주세요)[.!]$", x)]
+    need(len(asks) == 1, "질문·요청 문장이 %d개입니다: %s" % (len(asks), asks))
+    need("맡기고 싶은 일" in asks[0], "질문이 「맡기고 싶은 일」이 아닙니다: %s" % asks[0])
+    m = re.search(STEP2_WORDS, t)
+    need(not m, "정의 단계 내용이 함께 나왔습니다: %s" % (m.group(0) if m else ""))
+
+
+def empty_output_cell(c):
+    """turn-1 표의 빈결과-에이전트 줄 「결과물 위치」 칸이 「없음」 또는 「비어 있음」이다."""
+    rows = [_cells(l) for l in c.turn(1).splitlines()
+            if l.strip().startswith("|") and "빈결과-에이전트" in l]
+    need(rows, "표에 빈결과-에이전트 줄이 없습니다")
+    need(len(rows[0]) == 3 and re.search("없음|비어 있음", rows[0][2]),
+         "빈결과-에이전트 결과물 위치 칸: %s" % rows[0])
+
+
 CHECKS = {f.__name__: f for f in [
     mentions_agents, no_new_files, skip_connect_notice, parent_folder_notice,
-    build_structure, name_suffix, connect_lines, no_shell_in_docs, size_budget]}
+    build_structure, name_suffix, connect_lines, no_shell_in_docs, size_budget,
+    table_header, one_question, empty_output_cell]}
 
 
 def main(argv):

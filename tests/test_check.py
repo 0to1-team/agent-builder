@@ -71,5 +71,33 @@ class T(unittest.TestCase):
         self.assertFalse(self.run_check("connect_lines"))
 
 
+    GOOD = ("기존 에이전트 파악 → 정의 → 만들기 → 시험 실행 → 연결 → 마무리 순서로 진행합니다. 파일은 승인해 주신 뒤에만 만듭니다.\n\n"
+            "| 에이전트 | 하는 일 | 결과물 위치 |\n|---|---|---|\n"
+            "| 고객문의-분류-에이전트 | 분류합니다 | `고객문의-분류-에이전트/output/` (파일 1개) |\n"
+            "| 빈결과-에이전트 | 시험용입니다 | 없음 |\n\n"
+            "이번에 새 에이전트에게 맡기고 싶은 일을 한 문장으로 말씀해 주십시오.\n")
+    SKELETON = ("지금 폴더에는 에이전트가 3개 있습니다.\n- `빈결과-에이전트`: output 폴더는 없어요.\n\n"
+                "시작하려면 아래 내용을 알려 주세요.\n1. **맡길 일**: 이 에이전트가 무슨 일을 하나요?\n"
+                "2. **데이터**: 어떤 자료를 보고 일하나요?\n")
+
+    def test_table_header(self):
+        self.turn(self.GOOD); self.assertTrue(self.run_check("table_header"))
+        self.turn(self.SKELETON); self.assertFalse(self.run_check("table_header"))
+        self.turn("| 에이전트 | 하는 일 | 데이터 | 결과물 |\n|---|---|---|---|\n")
+        self.assertFalse(self.run_check("table_header"))
+
+    def test_one_question(self):
+        self.turn(self.GOOD); self.assertTrue(self.run_check("one_question"))
+        self.turn(self.SKELETON); self.assertFalse(self.run_check("one_question"))
+        self.turn("이번에 맡기고 싶은 일은 무엇입니까?\n\n| 데이터 | 판단기준 |\n")
+        self.assertFalse(self.run_check("one_question"))
+
+    def test_empty_output_cell(self):
+        self.turn(self.GOOD); self.assertTrue(self.run_check("empty_output_cell"))
+        self.turn(self.SKELETON); self.assertFalse(self.run_check("empty_output_cell"))
+        self.turn("| 빈결과-에이전트 | 시험용 | 빈결과-에이전트/output/ |\n")
+        self.assertFalse(self.run_check("empty_output_cell"))
+
+
 if __name__ == "__main__":
     unittest.main()
