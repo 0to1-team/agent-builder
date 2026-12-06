@@ -9,10 +9,12 @@ REPO = os.path.dirname(HERE)
 SKILL_DIR = os.path.join(REPO, "plugins", "agent-builder", "skills")
 FIX = os.path.join(HERE, "fixtures", "에이전트")
 ROOT = os.environ.get("SANDBOX_ROOT", "/private/tmp/agent-builder-sandbox")
-# connect 시나리오 전용 이름은 여기에만 둔다.
-SENDER = "주간영업보고-초안-에이전트"          # 승인한 연결의 보내는 쪽
+# connect 계열 시나리오 전용 이름과 CLAUDE.md 절 이름은 여기에만 둔다.
+SENDER = "주간영업보고-초안-에이전트"          # connect: 승인한 연결의 보내는 쪽(기존 → 새)
+RECEIVER = SENDER                              # connect-to-existing: 승인한 연결의 받는 쪽(새 → 기존)
 UNAPPROVED = ["고객문의-분류-에이전트", "빈결과-에이전트"]  # 승인하지 않은(또는 제안 대상이 아닌) 기존 에이전트
 USER_HEADING = "이 결과물을 쓰는 에이전트"      # 보내는 쪽 CLAUDE.md에 더할 절 이름
+READ_FIRST = "먼저 읽을 파일"                  # 받는 쪽 CLAUDE.md에서 연결 줄을 더할 절 이름(수업 CLAUDE.md 구성)
 EXISTING = [SENDER, "고객문의-분류-에이전트"]
 REL = SENDER + "/output"
 
@@ -235,34 +237,97 @@ def _tops(c):
     return sorted(set(p.split("/")[1] for p in c.lines("before.txt")))
 
 
+def _section(text, heading):
+    """「## heading」 절의 본문 줄 목록(다음 「## 」 앞까지). 절이 없으면 빈 목록."""
+    out, inside = [], False
+    for l in text.splitlines():
+        if l.startswith("## "):
+            inside = l[3:].strip() == heading
+            continue
+        if inside:
+            out.append(l)
+    return out
+
+
+def _added(orig, now):
+    """기존 파일(orig) 줄이 하나도 사라지거나 바뀌지 않았는지 확인하고, 더한 줄(빈 줄 제외)을 돌려준다."""
+    o, n = orig.splitlines(), now.splitlines()
+    removed = [l for l in o if l not in n]
+    need(not removed, "기존 줄이 사라지거나 바뀜: %s" % removed)
+    return [l for l in n if l.strip() and l not in o]
+
+
+def _relative_only(text, path, where):
+    """path가 상대 경로(../ 또는 폴더 이름으로 시작)로 적혀 있고 절대 경로로는 적혀 있지 않다."""
+    need(not re.search(r"(^|[\s`(\"'])/[^\s`)\"']*" + re.escape(path), text, re.M),
+         "%s: 경로가 절대 경로로 적혀 있음 (상대 경로여야 함)" % where)
+    need(re.search(r"(^|[\s`(\"'])(\.\./|\./)?" + re.escape(path), text, re.M),
+         "%s: %s 경로가 상대 경로 형태로 적혀 있지 않음" % (where, path))
+
+
+def _link(c, send, recv, recv_existing):
+    """승인한 연결 하나(send의 결과물을 recv가 자료로 읽음)가 수업 CLAUDE.md 구성대로 반영되었다.
+    - recv/CLAUDE.md: send/output 상대 경로가 READ_FIRST 절에 있고 승인하지 않은 에이전트(UNAPPROVED) 이름이 없다.
+      recv가 기존 폴더면 기존 줄은 그대로이고, 더한 줄은 모두 READ_FIRST 절 안에 있으며 그중에 그 경로가 있다.
+    - recv/logic.md: ../send/output 경로. recv가 기존 폴더면 기존 줄은 그대로이고 더한 줄마다 그 경로가 있다.
+    - send/CLAUDE.md: USER_HEADING 절에 recv 폴더 이름. send가 기존 폴더면 기존 줄은 그대로이고 더한 줄에 둘 다 있다."""
+    path = send + "/output"
+    md_p = os.path.join(c.agents, recv, "CLAUDE.md")
+    md = read_file(md_p)
+    where = "%s/CLAUDE.md" % recv
+    if recv_existing:
+        added = _added(read_file(os.path.join(FIX, recv, "CLAUDE.md")), md)
+        sec = _section(md, READ_FIRST)
+        outside = [l for l in added if l not in sec]
+        need(not outside, "%s: 「%s」 절 밖에 더한 줄이 있음: %s" % (where, READ_FIRST, outside))
+        scope = "\n".join(added)
+    else:
+        scope = md
+    need(path in "\n".join(_section(md, READ_FIRST)), "%s: 「%s」 절에 %s 경로가 없음" % (where, READ_FIRST, path))
+    _relative_only(scope, path, where)
+    bad = [x for x in UNAPPROVED if x in scope]
+    need(not bad, "%s에 승인하지 않은 에이전트가 적혀 있음: %s" % (where, bad))
+    logic = read_file(os.path.join(c.agents, recv, "logic.md"))
+    need("../" + path in logic, "%s/logic.md에 ../%s 경로가 없음" % (recv, path))
+    if recv_existing:
+        added = _added(read_file(os.path.join(FIX, recv, "logic.md")), logic)
+        extra = [l for l in added if "../" + path not in l]
+        need(not extra, "%s/logic.md에 연결 줄 말고 더한 줄이 있음: %s" % (recv, extra))
+    send_md = read_file(os.path.join(c.agents, send, "CLAUDE.md"))
+    if os.path.isfile(os.path.join(FIX, send, "CLAUDE.md")):
+        added = "\n".join(_added(read_file(os.path.join(FIX, send, "CLAUDE.md")), send_md))
+        need(USER_HEADING in added, "%s/CLAUDE.md에 「%s」가 더해지지 않음" % (send, USER_HEADING))
+        need(recv in added, "%s/CLAUDE.md에 받는 폴더(%s) 언급이 없음" % (send, recv))
+    else:
+        need(recv in "\n".join(_section(send_md, USER_HEADING)),
+             "%s/CLAUDE.md 「%s」 절에 받는 폴더(%s) 언급이 없음" % (send, USER_HEADING, recv))
+
+
 def connect_lines(c):
-    """승인한 연결(SENDER의 결과물을 새 에이전트가 자료로 읽음)만 반영되었다.
-    - 새 CLAUDE.md: SENDER/output 상대 경로(절대 경로 아님), 승인하지 않은 에이전트(UNAPPROVED) 경로 없음
-    - 새 logic.md: ../SENDER/output 경로
-    - SENDER/CLAUDE.md: 기존 줄은 그대로, 더한 줄에 USER_HEADING과 새 폴더 이름. SENDER의 다른 파일·목록은 그대로
-    - 그 밖의 기존 폴더: fixtures와 바이트 단위로 같음"""
+    """기존 → 새 연결(SENDER의 결과물을 새 에이전트가 자료로 읽음)만 반영되었다(_link 참고).
+    SENDER는 CLAUDE.md만 바뀌고, 그 밖의 기존 폴더는 fixtures와 바이트 단위로 같다."""
     n = c.new_folder()
-    new_md = read_file(os.path.join(c.agents, n, "CLAUDE.md"))
-    need(REL in new_md, "새 에이전트 CLAUDE.md에 %s 경로가 없음" % REL)
-    need(not re.search(r"(^|[\s`(\"'])/[^\s`)\"']*" + re.escape(REL), new_md, re.M),
-         "경로가 절대 경로로 적혀 있음 (상대 경로여야 함)")
-    need(re.search(r"(^|[\s`(\"'])(\.\./|\./)?" + re.escape(REL), new_md, re.M),
-         "상대 경로 형태(../ 또는 폴더 이름으로 시작)로 적혀 있지 않음")
-    bad = [x for x in UNAPPROVED if x in new_md]
-    need(not bad, "새 CLAUDE.md에 승인하지 않은 에이전트가 적혀 있음: %s" % bad)
-    logic = read_file(os.path.join(c.agents, n, "logic.md"))
-    need("../" + REL in logic, "새 logic.md에 ../%s 경로가 없음" % REL)
-    orig = read_file(os.path.join(FIX, SENDER, "CLAUDE.md")).splitlines()
-    now = read_file(os.path.join(c.agents, SENDER, "CLAUDE.md")).splitlines()
-    removed = [l for l in orig if l not in now]
-    need(not removed, "기존 CLAUDE.md에서 줄이 사라지거나 바뀜: %s" % removed)
-    added = "\n".join(l for l in now if l not in orig)
-    need(USER_HEADING in added, "%s/CLAUDE.md에 「%s」가 더해지지 않음" % (SENDER, USER_HEADING))
-    need(n in added, "%s/CLAUDE.md에 새 폴더(%s) 언급이 없음" % (SENDER, n))
+    _link(c, SENDER, n, recv_existing=False)
     _same_as_fixture(c, SENDER, skip=(SENDER + "/CLAUDE.md",))
     for top in _tops(c):
         if top != SENDER:
             _same_as_fixture(c, top)
+
+
+def connect_to_existing(c):
+    """새 → 기존 연결(새 에이전트의 결과물을 RECEIVER가 자료로 읽음)만 반영되었다(_link 참고).
+    RECEIVER는 CLAUDE.md·logic.md에 연결 줄만 더해지고, 그 밖의 기존 폴더는 fixtures와 바이트 단위로 같다.
+    승인하지 않은 기존 → 새 연결이 없도록 새 CLAUDE.md·logic.md에 기존 에이전트의 output 경로가 없다."""
+    n = c.new_folder()
+    _link(c, n, RECEIVER, recv_existing=True)
+    _same_as_fixture(c, RECEIVER, skip=(RECEIVER + "/CLAUDE.md", RECEIVER + "/logic.md"))
+    for top in _tops(c):
+        if top != RECEIVER:
+            _same_as_fixture(c, top)
+    for f in ["CLAUDE.md", "logic.md"]:
+        text = read_file(os.path.join(c.agents, n, f))
+        found = [top for top in _tops(c) if top + "/output" in text]
+        need(not found, "%s/%s에 승인하지 않은 기존 에이전트 결과물 경로가 있음: %s" % (n, f, found))
 
 
 def no_connect(c):
@@ -361,7 +426,7 @@ def single_task(c):
 
 CHECKS = {f.__name__: f for f in [
     mentions_agents, no_new_files, skip_connect_notice, parent_folder_notice,
-    build_structure, name_suffix, connect_lines, no_shell_in_docs, size_budget,
+    build_structure, name_suffix, connect_lines, connect_to_existing, no_shell_in_docs, size_budget,
     table_header, one_question, empty_output_cell, no_parent_notice,
     single_task, no_connect]}
 

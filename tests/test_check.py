@@ -55,7 +55,8 @@ class T(unittest.TestCase):
     def _connect(self, line, logic=None, sender_add=None, extra=None):
         """승인한 연결 하나가 올바르게 반영된 상태를 만들고, 인자로 한 가지씩 망가뜨린다."""
         n = os.path.join(self.a, "새-에이전트"); os.makedirs(n)
-        open(os.path.join(n, "CLAUDE.md"), "w", encoding="utf-8").write("# t\n" + line + "\n")
+        open(os.path.join(n, "CLAUDE.md"), "w", encoding="utf-8").write(
+            "# t\n## " + check.READ_FIRST + "\n- logic.md\n" + line + "\n\n## 하지 말 것\n- x\n")
         if logic is None:
             logic = "| 주간 보고 | md | ../" + check.REL + "/ | 옮기지 않고 원래 위치에서 읽는다 |\n"
         open(os.path.join(n, "logic.md"), "w", encoding="utf-8").write(logic)
@@ -72,6 +73,14 @@ class T(unittest.TestCase):
 
     def test_connect_relative(self):
         self.assertTrue(self._connect(self.OK_LINE))
+
+    def test_connect_line_outside_read_first(self):
+        n = os.path.join(self.a, "새-에이전트")
+        def move():
+            p = os.path.join(n, "CLAUDE.md")
+            t = open(p, encoding="utf-8").read().replace(self.OK_LINE + "\n", "") + self.OK_LINE + "\n"
+            open(p, "w", encoding="utf-8").write(t)
+        self.assertFalse(self._connect(self.OK_LINE, extra=move))
 
     def test_connect_absolute(self):
         self.assertFalse(self._connect("- 자료: /Users/x/에이전트/" + check.REL))
@@ -111,6 +120,80 @@ class T(unittest.TestCase):
             with open(os.path.join(self.a, check.UNAPPROVED[0], "CLAUDE.md"), "a", encoding="utf-8") as f:
                 f.write("\n## " + check.USER_HEADING + "\n- ../새-에이전트/\n")
         self.assertFalse(self._connect(self.OK_LINE, extra=change))
+
+    # 새 → 기존 연결: 새 에이전트의 결과물을 RECEIVER가 자료로 읽는다.
+    NEW = "새-에이전트"
+    REV_LINE = "- ../새-에이전트/output/: 새 에이전트의 결과물(독촉 대상 목록). 읽기만 한다"
+    REV_ROW = "| 독촉 대상 목록 | md | ../새-에이전트/output/ | 옮기지 않고 원래 위치에서 읽는다 |"
+
+    def _rev(self, line=None, row=None, new_md=None, extra=None):
+        """승인한 새 → 기존 연결이 올바르게 반영된 상태를 만들고, 인자로 한 가지씩 망가뜨린다."""
+        r = check.RECEIVER
+        n = os.path.join(self.a, self.NEW); os.makedirs(os.path.join(n, "output"))
+        if new_md is None:
+            new_md = "# 새\n## " + check.READ_FIRST + "\n- data/: 미수금 엑셀\n\n## " + check.USER_HEADING + "\n- ../" + r + "/\n"
+        open(os.path.join(n, "CLAUDE.md"), "w", encoding="utf-8").write(new_md)
+        open(os.path.join(n, "logic.md"), "w", encoding="utf-8").write("# logic\n")
+        p = os.path.join(self.a, r, "CLAUDE.md")
+        md = open(p, encoding="utf-8").read()
+        line = self.REV_LINE if line is None else line
+        anchor = "- data/: 판단에 쓰는 자료\n"
+        md = md.replace(anchor, anchor + line + "\n", 1) if line else md
+        open(p, "w", encoding="utf-8").write(md)
+        with open(os.path.join(self.a, r, "logic.md"), "a", encoding="utf-8") as f:
+            f.write((self.REV_ROW if row is None else row) + "\n")
+        if extra:
+            extra()
+        self.turn("")
+        return self.run_check("connect_to_existing")
+
+    def test_rev_ok(self):
+        self.assertTrue(self._rev())
+
+    def test_rev_line_missing(self):
+        self.assertFalse(self._rev(line=""))
+
+    def test_rev_line_in_wrong_section(self):
+        def move():
+            p = os.path.join(self.a, check.RECEIVER, "CLAUDE.md")
+            t = open(p, encoding="utf-8").read().replace(self.REV_LINE + "\n", "") + self.REV_LINE + "\n"
+            open(p, "w", encoding="utf-8").write(t)
+        self.assertFalse(self._rev(extra=move))
+
+    def test_rev_absolute_path(self):
+        self.assertFalse(self._rev(line="- /Users/x/에이전트/새-에이전트/output/: 결과물"))
+
+    def test_rev_receiver_line_changed(self):
+        def change():
+            p = os.path.join(self.a, check.RECEIVER, "CLAUDE.md")
+            t = open(p, encoding="utf-8").read().replace("- data/: 판단에 쓰는 자료", "- data/: 자료", 1)
+            open(p, "w", encoding="utf-8").write(t)
+        self.assertFalse(self._rev(extra=change))
+
+    def test_rev_logic_missing(self):
+        self.assertFalse(self._rev(row="| 독촉 대상 목록 | md | 확인 필요 | |"))
+
+    def test_rev_logic_extra_line(self):
+        self.assertFalse(self._rev(row=self.REV_ROW + "\n- 연결 메모"))
+
+    def test_rev_receiver_other_file_changed(self):
+        def change():
+            open(os.path.join(self.a, check.RECEIVER, "output", "새.md"), "w").write("x")
+        self.assertFalse(self._rev(extra=change))
+
+    def test_rev_other_existing_changed(self):
+        def change():
+            with open(os.path.join(self.a, check.UNAPPROVED[0], "CLAUDE.md"), "a", encoding="utf-8") as f:
+                f.write("- ../새-에이전트/output/\n")
+        self.assertFalse(self._rev(extra=change))
+
+    def test_rev_sender_heading_missing(self):
+        self.assertFalse(self._rev(new_md="# 새\n## " + check.READ_FIRST + "\n- data/\n"))
+
+    def test_rev_unapproved_reverse_link(self):
+        md = ("# 새\n## " + check.READ_FIRST + "\n- ../" + check.REL + "/: 주간 보고\n\n## "
+              + check.USER_HEADING + "\n- ../" + check.RECEIVER + "/\n")
+        self.assertFalse(self._rev(new_md=md))
 
     def test_missing_file_is_fail_not_traceback(self):
         os.makedirs(os.path.join(self.a, "새-에이전트"))
@@ -264,7 +347,7 @@ class T(unittest.TestCase):
         self._jsonl(1, os.path.join(self.a, "새.md"), "x")
         self.assertFalse(self.run_check("no_new_files"))
 
-    def _none_setup(self, new_md="# 새\n## 자료\n- data/: 미수금 엑셀\n"):
+    def _none_setup(self, new_md="# 새\n## 먼저 읽을 파일\n- data/: 미수금 엑셀\n"):
         """빈결과-에이전트만 있는 샌드박스 + 새 폴더 하나."""
         for x in os.listdir(self.a):
             if x != "빈결과-에이전트":
@@ -292,7 +375,7 @@ class T(unittest.TestCase):
         self.assertFalse(self.run_check("no_connect"))
 
     def test_no_connect_new_md_links(self):
-        self._none_setup("# 새\n## 자료\n- ../빈결과-에이전트/output/: 결과물\n")
+        self._none_setup("# 새\n## 먼저 읽을 파일\n- ../빈결과-에이전트/output/: 결과물\n")
         self.turn(self.NONE_OK)
         self.assertFalse(self.run_check("no_connect"))
 

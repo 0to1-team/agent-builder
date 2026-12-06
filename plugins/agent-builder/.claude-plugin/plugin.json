@@ -1,1 +1,1 @@
-{ "name": "agent-builder", "version": "0.1.0", "description": "수업에서 배운 순서대로 새 에이전트를 만들고 기존 에이전트와 결과물을 주고받게 연결합니다" }
+{ "name": "agent-builder", "version": "0.1.0", "description": "수업에서 배운 순서대로 새 에이전트를 만들고 기존 에이전트와 결과물을 주고받게 연결합니다", "author": { "name": "프로젝트제로투원" } }
