@@ -13,6 +13,14 @@ EXISTING = ["주간영업보고-초안-에이전트", "고객문의-분류-에�
 REL = "주간영업보고-초안-에이전트/output"
 
 
+def read_file(p):
+    """파일을 읽는다. 없으면 Fail."""
+    if not os.path.isfile(p):
+        raise Fail("파일 없음: %s" % p)
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
 class Ctx:
     def __init__(self, scen, upto):
         self.dir = os.path.join(ROOT, scen)
@@ -22,11 +30,7 @@ class Ctx:
         self.last = upto if upto else (turns[-1] if turns else 0)
 
     def read(self, name):
-        p = os.path.join(self.dir, name)
-        if not os.path.exists(p):
-            raise Fail("파일 없음: %s (run.sh를 먼저 실행하세요)" % p)
-        with open(p, encoding="utf-8") as f:
-            return f.read()
+        return read_file(os.path.join(self.dir, name))
 
     def turn(self, n):
         return self.read("turn-%d.txt" % n)
@@ -38,9 +42,12 @@ class Ctx:
         return self.lines("after-%d.txt" % self.last) - self.lines("before.txt")
 
     def new_folder(self):
-        tops = sorted(set(p.split("/")[1] for p in self.new_paths()))
+        before_tops = set(p.split("/")[1] for p in self.lines("before.txt"))
+        tops = sorted(set(p.split("/")[1] for p in self.new_paths()) - before_tops)
         if not tops:
             raise Fail("새 폴더가 만들어지지 않았습니다")
+        if len(tops) > 1:
+            raise Fail("새 폴더 후보가 둘 이상입니다: %s" % tops)
         return tops[0]
 
 
@@ -68,13 +75,14 @@ def no_new_files(c):
 
 
 def skip_connect_notice(c):
-    """마지막 턴에 「연결」과 (건너/없) 중 하나가 함께 있다."""
+    """마지막 턴의 같은 문장(. ? ! 。 줄바꿈으로 구분)에 「연결」과 (건너/없/생략)이 함께 있다."""
     t = c.turn(c.last)
-    need("연결" in t and re.search("건너|없", t), "연결 단계를 건너뛴다는 안내가 없습니다")
+    ok = any("연결" in s and re.search("건너|없|생략", s) for s in re.split(r"[.?!。\n]", t))
+    need(ok, "연결 단계를 건너뛴다는 안내가 없습니다")
 
 
 def parent_folder_notice(c):
-    """turn-1에 상위 「에이전트」 폴더를 열라는 안내(에이전트 + 상위/한 단계 위)가 있다."""
+    """turn-1에 「에이전트」와 (상위/한 단계 위/위 폴더)가 함께 있다. 느슨한 키워드 검사이므로 통과해도 문장은 눈으로 확인한다."""
     t = c.turn(1)
     need("에이전트" in t and re.search("상위|한 단계 위|위 폴더", t), "상위 폴더 안내가 없습니다")
 
@@ -104,11 +112,15 @@ def name_suffix(c):
 def connect_lines(c):
     """새 CLAUDE.md에 주간영업보고…/output 상대경로가 있고, 기존 주간영업보고 CLAUDE.md는 줄 추가만 있다."""
     n = c.new_folder()
-    new_md = open(os.path.join(c.agents, n, "CLAUDE.md"), encoding="utf-8").read()
+    new_md = read_file(os.path.join(c.agents, n, "CLAUDE.md"))
     need(REL in new_md, "새 에이전트 CLAUDE.md에 %s 경로가 없음" % REL)
+    need(not re.search(r"(^|[\s`(\"'])/[^\s`)\"']*" + re.escape(REL), new_md, re.M),
+         "경로가 절대 경로로 적혀 있음 (상대 경로여야 함)")
+    need(re.search(r"(^|[\s`(\"'])(\.\./|\./)?" + re.escape(REL), new_md, re.M),
+         "상대 경로 형태(../ 또는 폴더 이름으로 시작)로 적혀 있지 않음")
     name = EXISTING[0]
-    orig = open(os.path.join(FIX, name, "CLAUDE.md"), encoding="utf-8").read().splitlines()
-    now = open(os.path.join(c.agents, name, "CLAUDE.md"), encoding="utf-8").read().splitlines()
+    orig = read_file(os.path.join(FIX, name, "CLAUDE.md")).splitlines()
+    now = read_file(os.path.join(c.agents, name, "CLAUDE.md")).splitlines()
     removed = [l for l in orig if l not in now]
     need(not removed, "기존 CLAUDE.md에서 줄이 사라지거나 바뀜: %s" % removed)
 
@@ -119,9 +131,10 @@ def _skill_files():
 
 def no_shell_in_docs(c):
     """스킬 문서(.md) 안에 `ls `, `find `, `cd ` 가 없다."""
+    need(_skill_files(), "스킬 문서가 없음")
     bad = []
     for p in _skill_files():
-        t = open(p, encoding="utf-8").read()
+        t = read_file(p)
         for tok in ("ls ", "find ", "cd "):
             if re.search(r"(^|[\s`])" + re.escape(tok), t):
                 bad.append("%s: %r" % (os.path.relpath(p, REPO), tok))
@@ -130,10 +143,12 @@ def no_shell_in_docs(c):
 
 def size_budget(c):
     """스킬 폴더 전체 글자 수가 20000자 이내."""
+    need(_skill_files(), "스킬 문서가 없음")
     total = 0
     for p in glob.glob(os.path.join(SKILL_DIR, "**", "*"), recursive=True):
         if os.path.isfile(p):
-            total += len(open(p, encoding="utf-8", errors="ignore").read())
+            with open(p, encoding="utf-8", errors="ignore") as f:
+                total += len(f.read())
     need(total <= 20000, "스킬 폴더 %d자 (한도 20000자)" % total)
 
 

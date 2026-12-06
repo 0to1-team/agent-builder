@@ -8,6 +8,7 @@ SCEN="$1"; ANS="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$HERE")"
 PLUGIN="$REPO/plugins/agent-builder"
+case "$SCEN" in ""|*/*|.*) echo "잘못된 시나리오 이름" >&2; exit 2;; esac
 SANDBOX_ROOT="${SANDBOX_ROOT:-/private/tmp/agent-builder-sandbox}"
 DIR="$SANDBOX_ROOT/$SCEN"
 [ -f "$ANS" ] || { [ -f "$HERE/$ANS" ] && ANS="$HERE/$ANS"; }
