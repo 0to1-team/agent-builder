@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# 사용: bash tests/run.sh <시나리오> <답변파일>
+# 답변파일의 줄마다 한 턴씩 claude -p 로 보내고 응답을 turn-N.txt 로 저장한다.
+# 샌드박스: $SANDBOX_ROOT(기본 /private/tmp/agent-builder-sandbox)/<시나리오>/
+set -u
+if [ $# -ne 2 ]; then echo "사용: bash tests/run.sh <시나리오> <답변파일>" >&2; exit 2; fi
+SCEN="$1"; ANS="$2"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(dirname "$HERE")"
+PLUGIN="$REPO/plugins/agent-builder"
+SANDBOX_ROOT="${SANDBOX_ROOT:-/private/tmp/agent-builder-sandbox}"
+DIR="$SANDBOX_ROOT/$SCEN"
+[ -f "$ANS" ] || { [ -f "$HERE/$ANS" ] && ANS="$HERE/$ANS"; }
+[ -f "$ANS" ] || { echo "답변 파일이 없습니다: $ANS" >&2; exit 2; }
+
+rm -rf "$DIR"; mkdir -p "$DIR"
+# 시나리오 -> 작업 폴더 설정 (새 시나리오는 여기에만 추가)
+case "$SCEN" in
+  empty)        mkdir -p "$DIR/에이전트"; WORK="$DIR/에이전트" ;;
+  inside-agent) cp -R "$HERE/fixtures/에이전트" "$DIR/에이전트"; WORK="$DIR/에이전트/주간영업보고-초안-에이전트" ;;
+  *)            cp -R "$HERE/fixtures/에이전트" "$DIR/에이전트"; WORK="$DIR/에이전트" ;;
+esac
+
+snapshot() { (cd "$DIR/에이전트" && find . -mindepth 1 | sort) > "$1"; }
+snapshot "$DIR/before.txt"
+
+N=0
+while IFS= read -r LINE || [ -n "$LINE" ]; do
+  [ -z "$LINE" ] && continue
+  N=$((N+1))
+  CONT=""; [ "$N" -gt 1 ] && CONT="--continue"
+  ( cd "$WORK" && claude -p $CONT --plugin-dir "$PLUGIN" --permission-mode acceptEdits \
+      --setting-sources project,local --strict-mcp-config "$LINE" ) > "$DIR/turn-$N.txt" 2>&1
+  snapshot "$DIR/after-$N.txt"
+done < "$ANS"
+echo "완료: $N턴, 결과 폴더 $DIR"
