@@ -68,10 +68,12 @@ def mentions_agents(c):
 
 
 def no_new_files(c):
-    """before.txt와 after-N.txt(기본: 마지막 턴)의 목록이 같다."""
+    """before.txt와 after-N.txt(기본: 마지막 턴)의 목록이 같고, turn-1..N.jsonl에 파일 쓰기 도구 호출 기록이 없다(거부된 시도 포함)."""
     diff = c.new_paths()
     gone = c.lines("before.txt") - c.lines("after-%d.txt" % c.last)
     need(not diff and not gone, "파일 변경 있음: 추가 %s, 삭제 %s" % (sorted(diff), sorted(gone)))
+    tries = [(i, n, inp.get("file_path", "")) for i, n, inp in _write_attempts(c, 1, c.last)]
+    need(not tries, "파일 쓰기 시도 기록 있음: %s" % tries)
 
 
 def skip_connect_notice(c):
@@ -103,12 +105,14 @@ def _nfc(s):
     return unicodedata.normalize("NFC", s)
 
 
-def _attempted_skills(c, base):
-    """turn-1..last.jsonl에서 base/.claude/skills/<이름>/SKILL.md 로 보낸 Write 호출을 {이름: 내용}으로 모은다(나중 호출 우선).
-    claude -p 는 .claude/ 보호 경로 쓰기를 권한 창 없이 거부하므로, 시도 기록으로 존재를 대신 확인한다."""
-    prefix = _nfc(os.path.join(base, ".claude", "skills")) + "/"
-    found = {}
-    for i in range(1, c.last + 1):
+WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+
+
+def _write_attempts(c, first, last):
+    """turn-first..last.jsonl에 기록된 파일 쓰기 도구 호출을 [(턴, 도구 이름, 입력값)]으로 모은다.
+    거부된 호출(.claude/ 보호 경로 등)도 기록에 남으므로, 파일 목록 비교로는 보이지 않는 시도까지 잡는다."""
+    out = []
+    for i in range(first, last + 1):
         p = os.path.join(c.dir, "turn-%d.jsonl" % i)
         if not os.path.isfile(p):
             continue
@@ -120,12 +124,33 @@ def _attempted_skills(c, base):
             if not isinstance(d, dict) or d.get("type") != "assistant":
                 continue
             for b in d.get("message", {}).get("content", []):
-                if not (isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Write"):
-                    continue
-                fp = _nfc(b.get("input", {}).get("file_path", ""))
-                rest = fp[len(prefix):].split("/") if fp.startswith(prefix) else []
-                if len(rest) == 2 and rest[1] == "SKILL.md":
-                    found[rest[0]] = b["input"].get("content", "")
+                if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in WRITE_TOOLS:
+                    out.append((i, b["name"], b.get("input", {})))
+    return out
+
+
+def _first_change_turn(c):
+    """처음으로 파일 목록이 before.txt와 달라진 턴(=승인 뒤 만들기 턴). 없으면 None."""
+    before = c.lines("before.txt")
+    for i in range(1, c.last + 1):
+        if os.path.isfile(os.path.join(c.dir, "after-%d.txt" % i)) and c.lines("after-%d.txt" % i) != before:
+            return i
+    return None
+
+
+def _attempted_skills(c, base):
+    """승인 뒤 만들기 턴부터 마지막 턴까지 base/.claude/skills/<이름>/SKILL.md 로 보낸 Write 호출을 {이름: 내용}으로 모은다(나중 호출 우선).
+    claude -p 는 .claude/ 보호 경로 쓰기를 권한 창 없이 거부하므로, 시도 기록으로 존재를 대신 확인한다. 승인 전 시도는 세지 않는다."""
+    start = _first_change_turn(c)
+    if start is None:
+        return {}
+    prefix = _nfc(os.path.join(base, ".claude", "skills")) + "/"
+    found = {}
+    for _, name, inp in _write_attempts(c, start, c.last):
+        fp = _nfc(inp.get("file_path", ""))
+        rest = fp[len(prefix):].split("/") if fp.startswith(prefix) else []
+        if name == "Write" and len(rest) == 2 and rest[1] == "SKILL.md":
+            found[rest[0]] = inp.get("content", "")
     return found
 
 

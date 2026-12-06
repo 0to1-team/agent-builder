@@ -173,6 +173,39 @@ class T(unittest.TestCase):
     def test_build_skill_no_logic_mention(self):
         self.assertFalse(self._build(skill="---\nname: overdue-list\n---\n1. 목록을 만든다.\n"))
 
+    def _jsonl(self, n, path, content):
+        ev = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Write", "input": {"file_path": path, "content": content}}]}}
+        open(os.path.join(self.d, "turn-%d.jsonl" % n), "w", encoding="utf-8").write(
+            check.json.dumps(ev, ensure_ascii=False) + "\n")
+
+    def _skill_path(self):
+        return os.path.join(self.a, "새-에이전트", ".claude", "skills", "overdue-list", "SKILL.md")
+
+    def test_no_new_files_fails_on_refused_attempt(self):
+        self.turn("")
+        open(os.path.join(self.d, "turn-1.jsonl"), "w").write('{"type":"system"}\n')
+        self.assertTrue(self.run_check("no_new_files"))
+        self._jsonl(1, self._skill_path(), self.SKILL_OK)
+        self.assertFalse(self.run_check("no_new_files"))
+
+    def _two_turns(self, attempt_turn):
+        """1턴: 파일 변화 없음(승인 전), 2턴: 새 폴더 생성(승인 뒤). attempt_turn에 SKILL.md 쓰기 시도를 기록."""
+        open(os.path.join(self.d, "turn-1.txt"), "w").write("")
+        self.snap("after-1.txt")
+        self._build()  # 새 폴더 생성 + turn-1.txt/after-1.txt를 다시 쓰므로 아래에서 2턴으로 옮긴다
+        os.replace(os.path.join(self.d, "after-1.txt"), os.path.join(self.d, "after-2.txt"))
+        open(os.path.join(self.d, "after-1.txt"), "w").write(open(os.path.join(self.d, "before.txt")).read())
+        open(os.path.join(self.d, "turn-2.txt"), "w").write("")
+        self._jsonl(attempt_turn, self._skill_path(), self.SKILL_OK)
+        return self.run_check("build_structure")
+
+    def test_build_ignores_pre_approval_attempt(self):
+        self.assertFalse(self._two_turns(1))
+
+    def test_build_accepts_post_approval_attempt(self):
+        self.assertTrue(self._two_turns(2))
+
     def test_build_skill_bad_name(self):
         self.assertFalse(self._build(skill=self.SKILL_OK, name="미수금"))
 
