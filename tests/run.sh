@@ -42,8 +42,8 @@ while IFS= read -r LINE || [ -n "$LINE" ]; do
       --setting-sources project,local --strict-mcp-config --output-format stream-json --verbose \
       "$LINE" < /dev/null ) > "$DIR/turn-$N.jsonl" 2>&1
   python3 "$HERE/stream_text.py" "$DIR/turn-$N.jsonl" > "$DIR/turn-$N.txt"
-  # 시험 전용: 거부된 .claude/skills/*/SKILL.md 쓰기를 대신 저장해 참가자가 허용 창에서 「허용」을 누른 상황을 흉내 낸다.
-  # 권한 설정은 바꾸지 않는다. 데스크톱 앱의 실제 허용 창 동작은 설치 시험에서 따로 확인한다.
+  # 시험 전용: 거부된 .claude/skills/*/SKILL.md 쓰기를 대신 저장해 참가자가 권한 창에서 「허용」을 누른 상황을 흉내 낸다.
+  # 권한 설정은 바꾸지 않는다. 데스크톱 앱의 실제 권한 창 동작은 설치 시험에서 따로 확인한다.
   python3 "$HERE/allow_skill_write.py" "$DIR/turn-$N.jsonl" "$DIR" | sed 's/^/[시험: 허용 흉내] /'
   snapshot "$DIR/after-$N.txt"
 done < "$ANS"

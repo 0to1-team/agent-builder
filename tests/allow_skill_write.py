@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """시험 전용. 사용: python3 tests/allow_skill_write.py turn-N.jsonl <시나리오 폴더>
 claude -p 는 권한 창을 띄울 수 없어 `.claude/skills/<이름>/SKILL.md` 쓰기를 거부한다.
-데스크톱 앱에서는 참가자가 허용 창에서 「허용」을 누르는 자리이므로, 시험에서는
+데스크톱 앱에서는 참가자가 권한 창에서 「허용」을 누르는 자리이므로, 시험에서는
 거부된 Write 호출의 내용을 그 경로에 대신 저장해 「허용」을 흉내 낸다.
 - 시나리오 폴더 안의 `*/.claude/skills/*/SKILL.md` 경로만 다룬다. 다른 경로·도구는 건드리지 않는다.
 - 권한 설정(allow 규칙, bypassPermissions 등)은 바꾸지 않는다. 실제 동작은 설치 시험에서 따로 확인한다.

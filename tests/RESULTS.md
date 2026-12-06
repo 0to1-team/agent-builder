@@ -18,8 +18,17 @@
 | connect | 12 | connect_lines build_structure name_suffix / --upto 7 no_new_files | 모두 PASS | 거래처가 겹치는 2개 연결만 제안, 고객문의 쪽은 겹치는 항목이 없어 제안하지 않았다고 알림 |
 | connect-none | 11 | no_connect build_structure / --upto 7 no_new_files | 모두 PASS | 「연결할 곳이 없습니다」와 이유 뒤 같은 턴에 마무리, 기존 폴더 변경 없음 |
 
-다시 실행한 시나리오: 없음(모두 첫 실행에서 통과).
+다시 실행한 시나리오: 전체 실행에서는 없음(모두 첫 실행에서 통과).
+
+## 수정 1회차 재실행 (2026-12-06)
+
+고정 문장을 바꾼 두 시나리오만 다시 실행했다(상위 폴더 안내를 두 문장으로 나눔, 정의 표 승인 문장 수정).
+
+| 시나리오 | 검사 | 결과 | 관찰 |
+|---|---|---|---|
+| inside-agent | parent_folder_notice no_new_files | 모두 PASS | 「그렇게 말씀해 주십시오」 뒤 「권한 창이 나타나면 「허용」」 안내가 별도 문장으로 나옴 |
+| define | single_task no_new_files table_header / --upto 1 table_header one_question | 모두 PASS | 6턴이 「이 정의 표대로 진행해도 되면 승인해 주십시오.」로 끝남 |
 
 ## 자동 시험으로 확인할 수 없는 것
 
-- 데스크톱 앱의 「허용」 창: `claude -p`는 `.claude/` 아래 쓰기를 창 없이 거부한다. 시험에서는 `allow_skill_write.py`가 거부된 SKILL.md를 대신 저장해 「허용」을 흉내 낸다. 실제 창 동작과 참고 문서 읽기 권한 창 여부는 설치 시험에서 확인한다.
+- 데스크톱 앱의 권한 창(「허용」 버튼): `claude -p`는 `.claude/` 아래 쓰기를 창 없이 거부한다. 시험에서는 `allow_skill_write.py`가 거부된 SKILL.md를 대신 저장해 「허용」을 흉내 낸다. 실제 창 동작과 참고 문서 읽기 권한 창 여부는 설치 시험에서 확인한다.

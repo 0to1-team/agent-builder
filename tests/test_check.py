@@ -57,7 +57,7 @@ class T(unittest.TestCase):
         n = os.path.join(self.a, "새-에이전트"); os.makedirs(n)
         open(os.path.join(n, "CLAUDE.md"), "w", encoding="utf-8").write("# t\n" + line + "\n")
         if logic is None:
-            logic = "| 주간 보고 | md | ../" + check.REL + "/ | 옮기지 않고 그 자리에서 읽는다 |\n"
+            logic = "| 주간 보고 | md | ../" + check.REL + "/ | 옮기지 않고 원래 위치에서 읽는다 |\n"
         open(os.path.join(n, "logic.md"), "w", encoding="utf-8").write(logic)
         if sender_add is None:
             sender_add = "\n## " + check.USER_HEADING + "\n- ../새-에이전트/\n"
